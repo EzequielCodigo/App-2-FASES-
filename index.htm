@@ -89,9 +89,13 @@
         function initAudio() { 
             if (!audioCtx) {
                 audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                // Despierta el motor de audio con un sonido inaudible pero persistente
                 const silentOsc = audioCtx.createOscillator();
-                silentOsc.connect(audioCtx.destination);
-                silentOsc.start(); silentOsc.stop();
+                const gain = audioCtx.createGain();
+                gain.gain.value = 0.001; // Inaudible
+                silentOsc.connect(gain);
+                gain.connect(audioCtx.destination);
+                silentOsc.start();
             }
         }
 
@@ -112,6 +116,10 @@
             const utterance = new SpeechSynthesisUtterance(texto);
             utterance.lang = 'es-ES';
             utterance.rate = 1.5;
+            utterance.volume = 1.0;
+            
+            // Forzar Ducking: Al pedirle al sistema que procese la voz, el navegador
+            // envía una señal de prioridad al mezclador de audio de Android/iOS.
             synth.speak(utterance);
         }
 
@@ -208,7 +216,7 @@
                 const colores = ["var(--verde)", "var(--amarillo)", "var(--rojo)"];
                 label.innerText = nombres[faseActiva];
                 label.style.color = colores[faseActiva];
-                display.style.color = colores[faseActiva]; // Color del número igual a la fase
+                display.style.color = colores[faseActiva]; 
             } else {
                 display.innerText = fmt(segCuenta);
                 label.innerText = "DESCANSO";
