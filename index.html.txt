@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>CADENCIA PRO FINAL</title>
+    <style>
+        :root { --bg: #000; --text: #fff; --azul: #00aaff; --verde: #44ff44; --amarillo: #ffff00; --rojo: #ff4444; --celeste: #87CEEB; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', Roboto, sans-serif; text-align: center; margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; overflow: hidden; user-select: none; }
+        .hidden { display: none !important; }
+        
+        .panel { background: #0a0a0a; border: 1px solid #222; padding: 25px; border-radius: 20px; width: 85%; max-width: 380px; position: relative; box-shadow: 0 0 30px rgba(0,170,255,0.05); }
+        .input-group { margin-bottom: 20px; }
+        p.label-min { font-size: 0.65rem; color: #555; margin-bottom: 5px; text-transform: uppercase; font-weight: 900; letter-spacing: 1px; }
+        
+        input { background: #111; border: 1px solid #333; color: #fff; padding: 10px; width: 70px; text-align: center; border-radius: 8px; font-size: 1.1rem; font-weight: bold; }
+        button { font-weight: 900; cursor: pointer; text-transform: uppercase; border-radius: 10px; border: none; transition: 0.2s; }
+        
+        .btn-start { padding: 18px; background: var(--azul); color: white; font-size: 1.1rem; width: 100%; }
+        .btn-pause { padding: 10px; border: 1.5px solid var(--rojo); color: var(--rojo); background: none; width: 40%; font-size: 0.75rem; }
+        .btn-rest { padding: 10px; border: 1.5px solid var(--verde); color: var(--verde); background: none; width: 40%; font-size: 0.75rem; }
+
+        #timer-display { font-size: 8.5rem; font-weight: 900; margin: 0; line-height: 0.9; transition: color 0.3s; }
+        .phase-label { font-size: 1.6rem; font-weight: 900; letter-spacing: 3px; min-height: 2rem; transition: color 0.3s; }
+
+        .center-reps { margin: 15px 0; padding: 5px; border-top: 1px solid #111; border-bottom: 1px solid #111; }
+        .rep-number { font-size: 2.5rem; color: var(--azul); font-weight: 900; display: block; line-height: 1; }
+        .rep-text { font-size: 0.6rem; color: #444; text-transform: uppercase; letter-spacing: 2px; }
+
+        .footer-clocks { display: flex; justify-content: space-between; margin-top: 15px; }
+        .clock-box { font-family: monospace; color: #333; font-size: 0.75rem; }
+
+        @keyframes alert-bg { from { background-color: #000; } to { background-color: #200; } }
+        .alert-rest { animation: alert-bg 0.5s infinite alternate; }
+    </style>
+</head>
+<body onclick="initAudio()">
+
+    <div id="pantalla-inicial" class="panel">
+        <h1 style="color: var(--azul); margin-top: 0; font-size: 1.8rem;">CADENCIA<span style="color: white;">PRO</span></h1>
+        <div class="input-group">
+            <p class="label-min">Fases (Segundos)</p>
+            <input type="number" id="f1" value="4">
+            <input type="number" id="f2" value="2">
+            <input type="number" id="f3" value="4">
+        </div>
+        <div class="input-group">
+            <p class="label-min">Descanso</p>
+            <input type="text" id="descanso-time" value="03:00">
+        </div>
+        <button class="btn-start" onclick="iniciarPreparacion()">Entrenar</button>
+    </div>
+
+    <div id="pantalla-preparado" class="panel hidden">
+        <p style="color: var(--azul); font-size: 1.1rem; letter-spacing: 5px;">PREPARADO</p>
+        <div id="countdown-preparado" style="font-size: 9rem; font-weight: 900; color: var(--azul);">5</div>
+    </div>
+
+    <div id="pantalla-ejecucion" class="panel hidden">
+        <div id="phase-name" class="phase-label">LISTO</div>
+        <div id="timer-display">1</div>
+        
+        <div class="center-reps">
+            <span id="contador-reps" class="rep-number">0</span>
+            <span class="rep-text">Repeticiones</span>
+        </div>
+
+        <div style="display: flex; justify-content: space-around; margin-bottom: 20px;">
+            <button class="btn-pause" id="btn-pausar" onclick="togglePausa()">Pausa</button>
+            <button class="btn-rest" onclick="irADescanso()">Descansar</button>
+        </div>
+
+        <div class="footer-clocks">
+            <div class="clock-box"><span id="hora-inicio">--:--</span></div>
+            <div class="clock-box">TOTAL: <span id="cronometro-total">00:00</span></div>
+        </div>
+    </div>
+
+    <script>
+        let config = { fases: [], descanso: 180 };
+        let faseActiva = 0, segCuenta = 1, repeticionCount = 0;
+        let isPaused = false, inRest = false, enPreparacion = false;
+        let timer, totalSeconds = 0;
+        const synth = window.speechSynthesis;
+        let audioCtx;
+
+        function initAudio() { 
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const silentOsc = audioCtx.createOscillator();
+                silentOsc.connect(audioCtx.destination);
+                silentOsc.start(); silentOsc.stop();
+            }
+        }
+
+        function beep(freq, duration, vol = 0.1) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            osc.start();
+            gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + duration);
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function hablar(texto) {
+            synth.cancel();
+            const utterance = new SpeechSynthesisUtterance(texto);
+            utterance.lang = 'es-ES';
+            utterance.rate = 1.5;
+            synth.speak(utterance);
+        }
+
+        function fmt(s) {
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${m}:${r < 10 ? '0' : ''}${r}`;
+        }
+
+        function iniciarPreparacion() {
+            initAudio();
+            config.fases = [parseInt(document.getElementById('f1').value), parseInt(document.getElementById('f2').value), parseInt(document.getElementById('f3').value)];
+            const dStr = document.getElementById('descanso-time').value.split(':');
+            config.descanso = (parseInt(dStr[0]) * 60) + (parseInt(dStr[1]) || 0);
+
+            document.getElementById('pantalla-inicial').classList.add('hidden');
+            document.getElementById('pantalla-preparado').classList.remove('hidden');
+            
+            enPreparacion = true;
+            let countPrep = 5;
+            document.getElementById('countdown-preparado').innerText = countPrep;
+            
+            const prepInterval = setInterval(() => {
+                countPrep--;
+                beep(300 + (5 - countPrep) * 100, 0.15); 
+                if (countPrep <= 0) {
+                    clearInterval(prepInterval);
+                    enPreparacion = false;
+                    iniciarEjecucion();
+                } else {
+                    document.getElementById('countdown-preparado').innerText = countPrep;
+                }
+            }, 1000);
+        }
+
+        function iniciarEjecucion() {
+            document.getElementById('hora-inicio').innerText = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+            document.getElementById('pantalla-preparado').classList.add('hidden');
+            document.getElementById('pantalla-ejecucion').classList.remove('hidden');
+            faseActiva = 0; segCuenta = 1; repeticionCount = 0; inRest = false;
+            actualizarUI();
+            hablar("Arriba");
+            timer = setInterval(tick, 1000);
+        }
+
+        function ejecutarVozFase() {
+            if (faseActiva === 0) {
+                if (segCuenta === 1 && repeticionCount === 0) hablar("Arriba");
+                if (segCuenta === config.fases[0]) hablar("Pausa");
+            } else if (faseActiva === 1) {
+                if (segCuenta === config.fases[1]) hablar("Abajo");
+            } else if (faseActiva === 2) {
+                if (segCuenta === config.fases[2]) hablar("Arriba");
+            }
+        }
+
+        function tick() {
+            totalSeconds++;
+            document.getElementById('cronometro-total').innerText = fmt(totalSeconds);
+            if (isPaused) return;
+
+            if (!inRest) {
+                if (segCuenta >= config.fases[faseActiva]) {
+                    if (faseActiva === 2) { 
+                        repeticionCount++;
+                        document.getElementById('contador-reps').innerText = repeticionCount;
+                        faseActiva = 0; 
+                    } else { faseActiva++; }
+                    segCuenta = 1;
+                } else { segCuenta++; }
+                ejecutarVozFase();
+            } else {
+                segCuenta--;
+                if (segCuenta <= 5 && segCuenta > 0) {
+                    document.body.classList.add('alert-rest');
+                    beep(900, 0.1, 0.2); 
+                }
+                if (segCuenta <= 0) {
+                    document.body.classList.remove('alert-rest');
+                    inRest = false; faseActiva = 0; segCuenta = 1;
+                    repeticionCount = 0; document.getElementById('contador-reps').innerText = "0";
+                    hablar("Arriba");
+                }
+            }
+            actualizarUI();
+        }
+
+        function actualizarUI() {
+            const display = document.getElementById('timer-display');
+            const label = document.getElementById('phase-name');
+            if (!inRest) {
+                display.innerText = segCuenta;
+                const nombres = ["ESFUERZO", "MANTENER", "RETORNO"];
+                const colores = ["var(--verde)", "var(--amarillo)", "var(--rojo)"];
+                label.innerText = nombres[faseActiva];
+                label.style.color = colores[faseActiva];
+                display.style.color = colores[faseActiva]; // Color del número igual a la fase
+            } else {
+                display.innerText = fmt(segCuenta);
+                label.innerText = "DESCANSO";
+                label.style.color = "var(--celeste)";
+                display.style.color = segCuenta <= 5 ? "var(--rojo)" : "var(--celeste)";
+            }
+        }
+
+        function togglePausa() {
+            isPaused = !isPaused;
+            if(isPaused) synth.cancel();
+            document.getElementById('btn-pausar').innerText = isPaused ? "Reanudar" : "Pausa";
+        }
+
+        function irADescanso() {
+            inRest = true;
+            segCuenta = config.descanso;
+            actualizarUI();
+        }
+    </script>
+</body>
+</html>
